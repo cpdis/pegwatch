@@ -12,9 +12,34 @@ use RuntimeException;
  */
 class Stripe
 {
+    /**
+     * Pre-order goes to Stripe only when all three settings are there (without the
+     * webhook secret no payment would ever be recorded), and test keys never open
+     * checkout on the production site: sandbox testing happens on a preview
+     * environment, or where STRIPE_ALLOW_TEST_CHECKOUT is set on purpose.
+     */
     public static function enabled(): bool
     {
-        return config('services.stripe.secret') !== '' && config('services.stripe.presale_price') !== '';
+        $secret = (string) config('services.stripe.secret');
+        if ($secret === '' || config('services.stripe.presale_price') === '' || config('services.stripe.webhook_secret') === '') {
+            return false;
+        }
+
+        return str_starts_with($secret, 'sk_live_') || ! app()->isProduction() || (bool) config('services.stripe.allow_test_checkout');
+    }
+
+    /** True for a test-mode key (sk_test_ or a restricted rk_test_). */
+    public static function testMode(): bool
+    {
+        return str_contains((string) config('services.stripe.secret'), '_test_');
+    }
+
+    /** The pre-sale price as Stripe holds it, or null when Stripe cannot say. */
+    public function price(): ?array
+    {
+        $res = Http::withToken(config('services.stripe.secret'))->get('https://api.stripe.com/v1/prices/'.config('services.stripe.presale_price'));
+
+        return $res->successful() ? $res->json() : null;
     }
 
     /**

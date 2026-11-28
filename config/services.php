@@ -41,6 +41,8 @@ return [
         'secret' => env('STRIPE_SECRET', ''),
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET', ''),
         'presale_price' => env('STRIPE_PRESALE_PRICE', ''),
+        // Lets test keys open checkout on a production APP_ENV. Set it only on a private preview.
+        'allow_test_checkout' => (bool) env('STRIPE_ALLOW_TEST_CHECKOUT', false),
     ],
 
     'ingest' => [

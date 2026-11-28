@@ -32,7 +32,7 @@ class PresaleTest extends TestCase
 
     public function test_team_interest_is_recorded_without_payment(): void
     {
-        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x']);
+        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x', 'services.stripe.webhook_secret' => 'whsec_x']);
         Http::fake();
 
         Livewire::test('pages::pro')->call('choose', 'team')->set('email', 'c@example.com')->call('reserve')
@@ -87,7 +87,7 @@ class PresaleTest extends TestCase
 
     public function test_a_stripe_error_says_so_and_holds_no_place(): void
     {
-        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x']);
+        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x', 'services.stripe.webhook_secret' => 'whsec_x']);
         Http::fake(['api.stripe.com/*' => Http::response(['error' => ['message' => 'No such price']], 400)]);
 
         Livewire::test('pages::pro')->set('email', 'pat@example.com')->call('reserve')
@@ -97,7 +97,7 @@ class PresaleTest extends TestCase
 
     public function test_the_thank_you_page_asks_stripe_when_the_webhook_is_late(): void
     {
-        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x']);
+        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x', 'services.stripe.webhook_secret' => 'whsec_x']);
         Mail::fake();
         DB::table('presales')->insert(['plan' => 'prospector', 'email' => 'pat@example.com', 'status' => 'checkout',
             'stripe_session_id' => 'cs_test_2', 'created_at' => now(), 'updated_at' => now()]);
@@ -110,7 +110,7 @@ class PresaleTest extends TestCase
 
     public function test_only_paid_orders_count_and_a_full_presale_takes_names_instead(): void
     {
-        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x', 'pegwatch.presale.goal' => 2]);
+        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x', 'services.stripe.webhook_secret' => 'whsec_x', 'pegwatch.presale.goal' => 2]);
         Http::fake();
         foreach (['a', 'b'] as $who) {
             DB::table('presales')->insert(['plan' => 'prospector', 'email' => "$who@example.com", 'status' => 'paid', 'created_at' => now(), 'updated_at' => now()]);
@@ -121,6 +121,33 @@ class PresaleTest extends TestCase
         Livewire::test('pages::pro')->set('email', 'd@example.com')->call('reserve')->assertSee('on the list');
         $this->assertSame('reserved', DB::table('presales')->where('email', 'd@example.com')->value('status'));
         Http::assertNothingSent();
+    }
+
+    public function test_checkout_needs_the_webhook_secret_and_test_keys_stay_off_the_live_site(): void
+    {
+        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x', 'services.stripe.webhook_secret' => '']);
+        $this->assertFalse(Stripe::enabled());
+
+        config(['services.stripe.webhook_secret' => 'whsec_x']);
+        $this->assertTrue(Stripe::enabled());
+
+        $this->app['env'] = 'production';
+        $this->assertFalse(Stripe::enabled(), 'test keys on production');
+        config(['services.stripe.allow_test_checkout' => true]);
+        $this->assertTrue(Stripe::enabled(), 'a private preview that opts in');
+        config(['services.stripe.allow_test_checkout' => false, 'services.stripe.secret' => 'sk_live_x']);
+        $this->assertTrue(Stripe::enabled(), 'live keys on production');
+    }
+
+    public function test_the_stripe_check_compares_the_charged_price_with_the_page(): void
+    {
+        config(['services.stripe.secret' => 'sk_test_x', 'services.stripe.presale_price' => 'price_x', 'services.stripe.webhook_secret' => 'whsec_x', 'pegwatch.presale.price_label' => 'A$89']);
+        Http::fake(['api.stripe.com/v1/prices/price_x' => Http::sequence()
+            ->push(['unit_amount' => 8900, 'currency' => 'aud', 'type' => 'one_time', 'active' => true])
+            ->push(['unit_amount' => 9900, 'currency' => 'aud', 'type' => 'one_time', 'active' => true])]);
+
+        $this->artisan('pegwatch:stripe-check')->expectsOutputToContain('Stripe charges: A$89')->assertSuccessful();
+        $this->artisan('pegwatch:stripe-check')->expectsOutputToContain('Mismatch')->assertFailed();
     }
 
     public function test_signature_check_needs_a_secret(): void
