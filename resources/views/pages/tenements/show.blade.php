@@ -121,8 +121,9 @@ new class extends Component {
                     <flux:menu.heading>{{ __('A prewritten enquiry to the office for this ground') }}</flux:menu.heading>
                     {{-- email_off: Cloudflare's Email Obfuscation would rewrite these, and its fix-up script does not run after wire:navigate. --}}
                     <!--email_off-->
+                    @php($ownOffice = Registrar::officeFor($t['fmt_tenid']))
                     @foreach ($registrarMail as $office => $mailto)
-                        <flux:menu.item :href="$mailto">{{ $office }}</flux:menu.item>
+                        <flux:menu.item :href="$mailto">{{ $office }}@if ($office === $ownOffice) <span class="text-zinc-500">{{ __('· this field\'s office') }}</span>@endif</flux:menu.item>
                     @endforeach
                     <!--/email_off-->
                 </flux:menu>

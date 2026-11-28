@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Support\Registrar;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -372,7 +373,9 @@ class TenementPageTest extends TestCase
 
         $html = $this->get('/tenements/m-27-518')->assertOk()->getContent();
         $this->assertStringContainsString('Email the Mining Registrar', $html);
-        $this->assertSame(7, substr_count($html, 'mailto:mineraltitles.'));
+        $this->assertSame(8, substr_count($html, 'mailto:mineraltitles.'));
+        // Field 27 has no known office, so none is marked.
+        $this->assertStringNotContainsString('this field&#039;s office', $html);
 
         preg_match('~href="(mailto:mineraltitles\.kalgoorlie@dmpe\.wa\.gov\.au\?[^"]+)"~', $html, $m);
         $this->assertNotEmpty($m, 'Kalgoorlie mailto link');
@@ -382,6 +385,16 @@ class TenementPageTest extends TestCase
         $this->assertStringContainsString('not yet shown in TENGRAPH', $q['body']);
         $this->assertStringContainsString(route('tenements.show', 'm-27-518'), $q['body']);
         $this->assertStringNotContainsString('YANDAL', $q['body']);
+    }
+
+    public function test_collie_and_south_west_ground_goes_to_the_perth_registrar_first(): void
+    {
+        $this->assertSame('Perth', Registrar::officeFor('CML 12/448'));
+        $this->assertSame('Perth', Registrar::officeFor('E 70/5000'));
+        $this->assertNull(Registrar::officeFor('M 27/518'));
+        $mailtos = Registrar::mailtos('CML 12/448', 'Coal mining lease', 'live', null, 'https://pegwatch.com/tenements/cml-12-448');
+        $this->assertSame('Perth', array_key_first($mailtos));
+        $this->assertStringStartsWith('mailto:mineraltitles.enquiries@dmpe.wa.gov.au?', $mailtos['Perth']);
     }
 
     public function test_the_page_names_the_land_pegwatch_cannot_check(): void

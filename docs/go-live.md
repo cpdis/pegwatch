@@ -84,9 +84,6 @@ Set these in Laravel Cloud. Until they are set, the pages show no seller name.
 
 ## Open items from the review that need you
 
-- **Mining Registrar for South West fields (G17).** The department lists no
-  Perth office address for the South West or Collie fields. Confirm which
-  office handles them, then the tenement page can name it.
 - **Linking a paid pre-order to an account.** A paid row is stored by email.
   When Prospector features ship, match `presales.email` to `users.email` to
   turn them on.
