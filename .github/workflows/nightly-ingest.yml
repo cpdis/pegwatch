@@ -110,10 +110,13 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      # The hook is safe to call twice (deliveries are unique), so a 5xx or timeout
+      # is retried. The app's gateway gives up on a request after about 20s.
       - name: Tell the app to send alerts
         if: ${{ env.HOOK_URL != '' }}
         run: |
-          curl -fsS -X POST -H "Authorization: Bearer $HOOK_TOKEN" -H "Accept: application/json" "$HOOK_URL"
+          curl -fsS --max-time 60 --retry 3 --retry-delay 30 \
+            -X POST -H "Authorization: Bearer $HOOK_TOKEN" -H "Accept: application/json" "$HOOK_URL"
 
       - name: Save state
         if: ${{ env.USE_ARTIFACT == 'true' }}
@@ -136,6 +139,7 @@ jobs:
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: report
           path: report/

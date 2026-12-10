@@ -66,12 +66,24 @@ class WeeklyDigest
             $built = $this->build($now) !== null;
         }
 
+        $r = $this->sendUnfinished($budgetSeconds);
+
+        return ['issue' => $r['issue'], 'built' => $built, 'sent' => $r['sent'], 'remaining' => $r['remaining']];
+    }
+
+    /**
+     * Send what is unsent of the oldest unfinished issue, without building one.
+     *
+     * @return array{issue: ?string, sent: int, remaining: int}
+     */
+    public function sendUnfinished(float $budgetSeconds = 40): array
+    {
         $issue = DB::table('digest_issues')->whereNull('finished_at')->orderBy('id')->first();
         if (! $issue) {
-            return ['issue' => null, 'built' => $built, 'sent' => 0, 'remaining' => 0];
+            return ['issue' => null, 'sent' => 0, 'remaining' => 0];
         }
 
-        return ['issue' => $issue->week, 'built' => $built] + $this->send($issue, $budgetSeconds);
+        return ['issue' => $issue->week] + $this->send($issue, $budgetSeconds);
     }
 
     /** Build and store the issue for the week containing $now. Null if it exists already. */
