@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Alerts\AlertMatcher;
+use App\Http\Controllers\TileController;
 use App\Mail\WatchAreaDigest;
 use App\Models\User;
 use App\Models\WatchArea;
 use App\Support\Format;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -131,17 +133,30 @@ class PegwatchTest extends TestCase
             ->assertHeaderMissing('Content-Encoding')->assertContent('');
     }
 
-    public function test_ingest_hook_prunes_expired_rows_from_the_database_cache(): void
+    public function test_expired_tiles_are_pruned_from_the_database_cache_in_batches(): void
     {
-        config(['cache.default' => 'database', 'services.ingest.token' => 'secret']);
+        config(['cache.default' => 'database']);
+        $old = now()->subHour()->getTimestamp();
         DB::table('cache')->insert([
-            ['key' => 'tile:gz:1:tenements:5:26:18', 'value' => 'old', 'expiration' => now()->subHour()->getTimestamp()],
+            ['key' => 'tile:gz:1:tenements:5:26:18', 'value' => 'old', 'expiration' => $old],
+            ['key' => 'tile:gz:1:tenements:5:26:19', 'value' => 'old', 'expiration' => $old],
+            ['key' => 'tile:gz:1:tenements:5:26:20', 'value' => 'old', 'expiration' => $old],
             ['key' => 'tile:gz:2:tenements:5:26:18', 'value' => 'new', 'expiration' => now()->addHour()->getTimestamp()],
         ]);
 
+        $this->assertSame(3, TileController::pruneExpired(batch: 2));
+        $this->assertSame(['tile:gz:2:tenements:5:26:18'], DB::table('cache')->pluck('key')->all());
+    }
+
+    public function test_ingest_hook_leaves_the_cache_to_the_scheduler(): void
+    {
+        config(['cache.default' => 'database', 'services.ingest.token' => 'secret']);
+        DB::table('cache')->insert(['key' => 'tile:gz:1:tenements:5:26:18', 'value' => 'old', 'expiration' => now()->subHour()->getTimestamp()]);
+
         $this->withToken('secret')->postJson('/hooks/ingest-complete')->assertOk();
 
-        $this->assertSame(['tile:gz:2:tenements:5:26:18'], DB::table('cache')->pluck('key')->all());
+        $this->assertSame(1, DB::table('cache')->count());
+        $this->assertTrue(collect(app(Schedule::class)->events())->contains(fn ($e) => $e->description === 'prune-tile-cache'));
     }
 
     public function test_event_lists_do_not_repeat_holders_or_lead_with_a_separator(): void

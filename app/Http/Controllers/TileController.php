@@ -233,17 +233,30 @@ class TileController extends Controller
 
     /**
      * The database cache store never deletes a row nobody reads again, and tile
-     * keys change with every ingest run. Called after each run so last night's
-     * tiles do not pile up in the cache table.
+     * keys change with every ingest run, so expired tiles pile up in the cache
+     * table. The scheduler calls this hourly (routes/console.php). It deletes in
+     * small batches and stops after $budgetSeconds, so one call never holds a
+     * long delete against the table the tile requests write to.
      */
-    public static function pruneExpired(): int
+    public static function pruneExpired(int $batch = 2000, float $budgetSeconds = 50): int
     {
         $store = Cache::getStore();
         if (! $store instanceof DatabaseStore) {
             return 0;
         }
 
-        return $store->getConnection()->table(config('cache.stores.database.table', 'cache'))
-            ->where('expiration', '<', now()->getTimestamp())->delete();
+        $connection = $store->getConnection();
+        $table = $connection->getTablePrefix().config('cache.stores.database.table', 'cache');
+        $deadline = microtime(true) + $budgetSeconds;
+        $deleted = 0;
+        do {
+            $n = $connection->delete(
+                "delete from {$table} where key in (select key from {$table} where expiration < ? limit ?)",
+                [now()->getTimestamp(), $batch]
+            );
+            $deleted += $n;
+        } while ($n === $batch && microtime(true) < $deadline);
+
+        return $deleted;
     }
 }

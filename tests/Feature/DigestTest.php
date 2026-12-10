@@ -233,6 +233,22 @@ class DigestTest extends TestCase
         Mail::assertSent(WeeklyDigestMail::class, 1);
     }
 
+    public function test_unfinished_sends_the_rest_of_a_built_issue_but_never_builds_one(): void
+    {
+        Mail::fake();
+        $monday = CarbonImmutable::parse('2026-11-30 19:30', 'Australia/Perth');
+        $this->travelTo($monday);
+        $s = DigestSubscriber::create(['email' => 'on@example.com']);
+        $s->forceFill(['confirmed_at' => now()->subDay()])->save();
+
+        $this->artisan('pegwatch:send-digest --unfinished')->expectsOutput('Nothing to send.')->assertSuccessful();
+        $this->assertFalse(DB::table('digest_issues')->exists());
+
+        app(WeeklyDigest::class)->build($monday);
+        $this->artisan('pegwatch:send-digest --unfinished')->expectsOutput('Issue 2026-W49: 1 sent, 0 remaining.')->assertSuccessful();
+        Mail::assertSent(WeeklyDigestMail::class, 1);
+    }
+
     public function test_map_shows_the_signup_to_guests(): void
     {
         self::seedWeek(CarbonImmutable::now());
