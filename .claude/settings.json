@@ -9,5 +9,8 @@
         "repo": "cursor/plugins"
       }
     }
-  }
+  },
+  "enabledMcpjsonServers": [
+    "laravel-cloud"
+  ]
 }
