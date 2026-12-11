@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\AgentResponses;
 use App\Http\Middleware\CanonicalHost;
+use App\Http\Middleware\CrawlerSession;
 use App\Http\Middleware\MarkdownPath;
 use App\Http\Middleware\RequireOAuthKeys;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
@@ -23,6 +24,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // Agents: `.md` paths are pages as Markdown; every page gets discovery Link headers.
         $middleware->prepend(MarkdownPath::class);
         $middleware->appendToGroup('web', AgentResponses::class);
+        // Crawlers get a session that is never stored (see CrawlerSession).
+        $middleware->prependToGroup('web', CrawlerSession::class);
         // Before the token guard, which can't start without Passport's keys.
         $middleware->prependToPriorityList(AuthenticatesRequests::class, RequireOAuthKeys::class);
     })

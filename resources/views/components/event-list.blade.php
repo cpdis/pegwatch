@@ -30,7 +30,7 @@
     <div {{ $attributes->class('rounded-lg border border-dashed border-zinc-300 p-4 dark:border-zinc-600') }} data-empty-state="{{ $context }}">
         <flux:text class="text-sm">{{ $sentence }}</flux:text>
         @if ($context === 'tenement')
-            <flux:button class="mt-3" size="sm" icon="bell-alert"
+            <flux:button class="mt-3" size="sm" icon="bell-alert" rel="nofollow"
                          :href="Route::has('watch.start') ? route('watch.start', ['tenement' => \App\Support\Slug::make((string) $subject)]) : route('register')">
                 {{ __('Email me when this changes') }}
             </flux:button>

@@ -112,7 +112,7 @@ new class extends Component {
 
         <div class="flex flex-wrap items-center gap-2 pt-1">
             @if ($watchUrl)
-                <flux:button size="sm" variant="primary" icon="bell-alert" :href="$watchUrl" wire:navigate>{{ __('Watch this tenement') }}</flux:button>
+                <flux:button size="sm" variant="primary" icon="bell-alert" :href="$watchUrl" rel="nofollow" wire:navigate>{{ __('Watch this tenement') }}</flux:button>
             @endif
             <flux:button size="sm" icon-trailing="arrow-top-right-on-square" :href="Format::TENGRAPH_URL" target="_blank" rel="noreferrer">TENGRAPH</flux:button>
             <flux:dropdown data-test="registrar-email">
