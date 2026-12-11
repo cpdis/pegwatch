@@ -55,7 +55,8 @@ class AgentSurfacesTest extends TestCase
 
         $this->assertStringContainsString("User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\nAllow: /", $body);
         $this->assertStringContainsString('Disallow: /watch-areas', $body);
-        $this->assertStringContainsString("User-agent: OAI-SearchBot\nUser-agent: ChatGPT-User", $body);
+        $this->assertStringContainsString("User-agent: OAI-SearchBot\nUser-agent: Claude-SearchBot", $body);
+        $this->assertStringContainsString("User-agent: ChatGPT-User\nUser-agent: Claude-User", $body);
         // Training-only crawlers are told no when ai-train is off.
         $this->assertMatchesRegularExpression('/User-agent: GPTBot\n(User-agent: [^\n]+\n)+Content-Signal: [^\n]+\nDisallow: \/\n/', $body);
         $this->assertStringContainsString('Sitemap: '.url('/sitemap.xml'), $body);
@@ -72,6 +73,74 @@ class AgentSurfacesTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/User-agent: GPTBot\n(User-agent: [^\n]+\n)+Content-Signal: [^\n]+\nDisallow: \/\n/', $body);
     }
 
+    /** The rules of the robots.txt group that names $agent. */
+    private static function robotsGroup(string $body, string $agent): string
+    {
+        foreach (explode("\n\n", $body) as $group) {
+            if (preg_match('/^User-agent: '.preg_quote($agent, '/').'$/m', $group)) {
+                return $group;
+            }
+        }
+        self::fail("No robots.txt group for $agent");
+    }
+
+    public function test_robots_txt_keeps_all_but_search_engines_off_the_long_tail(): void
+    {
+        $body = $this->get('/robots.txt')->getContent();
+
+        foreach (['*', 'meta-webindexer', 'Amzn-SearchBot', 'OAI-SearchBot'] as $agent) {
+            $group = self::robotsGroup($body, $agent);
+            $this->assertStringContainsString("Disallow: /tenements/\nDisallow: /holders/\nDisallow: /og/\nDisallow: /*.md\$", $group, $agent);
+            $this->assertStringContainsString('Disallow: /watch', $group, $agent);
+            $this->assertStringContainsString('Crawl-delay: 10', $group, $agent);
+        }
+
+        $google = self::robotsGroup($body, 'Googlebot');
+        $this->assertStringContainsString('User-agent: Applebot', $google);
+        $this->assertStringNotContainsString('Disallow: /tenements/', $google);
+        $this->assertStringNotContainsString('Disallow: /holders/', $google);
+        $this->assertStringContainsString("Disallow: /og/\nDisallow: /*.md\$", $google);
+        $this->assertStringContainsString('Disallow: /watch', $google);
+
+        // Link previews and a person's own AI fetch see every public page.
+        foreach (['Twitterbot', 'Claude-User'] as $agent) {
+            $this->assertStringNotContainsString('Disallow: /tenements/', self::robotsGroup($body, $agent), $agent);
+            $this->assertStringNotContainsString('Disallow: /og/\n', self::robotsGroup($body, $agent), $agent);
+        }
+
+        $this->assertMatchesRegularExpression('/Disallow: \/$/m', self::robotsGroup($body, 'SemrushBot'));
+        $this->assertMatchesRegularExpression('/Disallow: \/$/m', self::robotsGroup($body, 'AhrefsBot'));
+    }
+
+    public function test_search_engines_can_be_kept_off_the_long_tail_too(): void
+    {
+        config(['pegwatch.crawl.search_engines_long_tail' => false]);
+
+        $body = $this->get('/robots.txt')->getContent();
+        $this->assertStringContainsString('Disallow: /tenements/', self::robotsGroup($body, 'Googlebot'));
+
+        $index = $this->get('/sitemap.xml')->assertOk()->getContent();
+        $this->assertStringContainsString(url('/sitemaps/pages.xml'), $index);
+        $this->assertStringNotContainsString('tenements-1', $index);
+        $this->get('/sitemaps/tenements-1.xml')->assertNotFound();
+    }
+
+    public function test_a_crawler_fetching_a_page_stores_no_session(): void
+    {
+        config(['session.driver' => 'database']);
+
+        $this->withHeader('User-Agent', 'Mozilla/5.0 (compatible; meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler))')
+            ->get('/tenements/e-15-1')->assertOk();
+        $this->assertSame(0, DB::table('sessions')->count());
+
+        config(['session.driver' => 'database']);
+        $page = $this->withHeader('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.4 Safari/605.1.15')
+            ->get('/tenements/e-15-1')->assertOk();
+        // Crawlers aren't led to the watch form from every tenement.
+        $this->assertDoesNotMatchRegularExpression('/<a href="[^"]*\/watch\?tenement=(?![^>]*rel="nofollow")[^>]*>/', $page->getContent());
+        $this->assertSame(1, DB::table('sessions')->count());
+    }
+
     public function test_the_sitemaps_list_pages_tenements_and_company_holders_but_not_people(): void
     {
         $index = $this->get('/sitemap.xml')->assertOk()->assertHeader('Content-Type', 'application/xml; charset=utf-8')->getContent();
@@ -83,6 +152,7 @@ class AgentSurfacesTest extends TestCase
         $this->assertStringContainsString('<loc>'.url('/agents').'</loc>', $pages);
         $this->assertStringNotContainsString('watch-areas', $pages);
         $this->assertStringNotContainsString('/login', $pages);
+        $this->assertStringNotContainsString('<loc>'.url('/watch').'</loc>', $pages);
 
         $this->get('/sitemaps/tenements-1.xml')->assertOk()->assertSee(url('/tenements/e-15-1'), false);
         $holders = $this->get('/sitemaps/holders-1.xml')->assertOk()->getContent();

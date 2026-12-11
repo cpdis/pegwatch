@@ -36,4 +36,11 @@ return [
         'ai_input' => (bool) env('PEGWATCH_AI_INPUT', true),
         'ai_train' => (bool) env('PEGWATCH_AI_TRAIN', false),
     ],
+
+    // Crawlers (robots.txt). Search engines may crawl the tenement and holder
+    // pages (and the sitemaps list them); every other crawler gets the main
+    // pages only. Off: search engines get the main pages only too.
+    'crawl' => [
+        'search_engines_long_tail' => (bool) env('PEGWATCH_SEARCH_LONG_TAIL', true),
+    ],
 ];

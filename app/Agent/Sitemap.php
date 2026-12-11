@@ -24,7 +24,8 @@ final class Sitemap
     public static function index(): string
     {
         $parts = ['pages'];
-        foreach (['tenements', 'dead', 'holders'] as $kind) {
+        // robots.txt keeps every crawler off these pages unless search engines may have them.
+        foreach (config('pegwatch.crawl.search_engines_long_tail') ? ['tenements', 'dead', 'holders'] : [] as $kind) {
             $n = (int) ceil(self::count($kind) / self::PER_FILE);
             for ($i = 1; $i <= $n; $i++) {
                 $parts[] = "$kind-$i";
@@ -51,6 +52,9 @@ final class Sitemap
         $kind = $m[1];
         $page = isset($m[2]) ? (int) $m[2] : null;
         if (in_array($kind, ['pages', 'digest'], true) !== ($page === null)) {
+            return null;
+        }
+        if ($page !== null && ! config('pegwatch.crawl.search_engines_long_tail')) {
             return null;
         }
         if ($page !== null && $page > max(1, (int) ceil(self::count($kind) / self::PER_FILE))) {

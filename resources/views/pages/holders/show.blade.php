@@ -165,7 +165,7 @@ new class extends Component {
         <flux:heading size="xl" level="1" class="!text-3xl font-bold tracking-tight">{{ $name }}</flux:heading>
         <div class="flex flex-wrap items-center gap-2">
             @if (Route::has('watch.start'))
-                <flux:button variant="primary" size="sm" icon="bell-alert" :href="route('watch.start', ['holder' => $slug])" wire:navigate>
+                <flux:button variant="primary" size="sm" icon="bell-alert" :href="route('watch.start', ['holder' => $slug])" rel="nofollow" wire:navigate>
                     {{ __('Watch this holder') }}
                 </flux:button>
             @endif

@@ -22,36 +22,70 @@ use Laravel\Mcp\Server\Registrar;
  */
 class DiscoveryController extends Controller
 {
-    /** Paths no crawler needs: per-person pages, emailed links, hooks, tiles and Livewire's endpoints. */
+    /** Paths no crawler needs: per-person pages, emailed links, the watch form, hooks, tiles and Livewire's endpoints. */
     public const PRIVATE_PATHS = [
-        '/watch-areas', '/watch/confirm/', '/dashboard', '/settings', '/login', '/register', '/forgot-password',
+        '/watch', '/watch-areas', '/watch/confirm/', '/dashboard', '/settings', '/login', '/register', '/forgot-password',
         '/reset-password', '/two-factor-challenge', '/user/', '/email/', '/confirm-password',
         '/digest/confirm/', '/digest/unsubscribe/', '/hooks/', '/oauth/', '/livewire', '/tiles/', '/og/areas/',
     ];
 
-    /** AI search and user-triggered fetchers: they put pages in answers, so they follow `search` and `ai_input`. */
-    private const AI_ANSWER_BOTS = ['OAI-SearchBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User'];
+    /**
+     * The long tail: one page per tenement and holder, their share images and
+     * the Markdown copy of every page. Each fetch is a database query, and
+     * crawlers walk tens of thousands of them, which keeps the serverless
+     * database awake. Only search engines (when pegwatch.crawl allows) and
+     * people's own fetches get them; agents have the API and MCP server.
+     */
+    public const LONG_TAIL_PATHS = ['/tenements/', '/holders/', '/og/', '/*.md$'];
+
+    /** Search engines people find Pegwatch through. */
+    private const SEARCH_ENGINES = ['Googlebot', 'Bingbot', 'Applebot', 'DuckDuckBot'];
+
+    /** Link previews: fetched once when someone shares a page, and they need the page and its image. */
+    private const PREVIEW_BOTS = ['facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'WhatsApp'];
+
+    /** SEO tools: they crawl everything for their own customers and send no one here. */
+    private const SEO_BOTS = ['SemrushBot', 'AhrefsBot', 'MJ12bot', 'DotBot', 'DataForSeoBot', 'BLEXBot', 'PetalBot', 'SeekportBot'];
+
+    /** AI search indexers: they put pages in answers, so they follow `search` and `ai_input`, but skip the long tail. */
+    private const AI_SEARCH_BOTS = ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'meta-webindexer', 'Amzn-SearchBot'];
+
+    /** Fetchers a person sets off by asking about a page: one fetch at a time, so they get the long tail. */
+    private const AI_USER_BOTS = ['ChatGPT-User', 'Claude-User', 'Perplexity-User'];
 
     /** Crawlers that only gather training data: blocked when ai_train is off. */
     private const AI_TRAINING_BOTS = ['GPTBot', 'ClaudeBot', 'anthropic-ai', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'Bytespider', 'Amazonbot', 'meta-externalagent'];
+
+    /** Seconds between fetches, for the crawlers that read Crawl-delay (Bing, Yandex, Seznam and most smaller ones; not Google). */
+    private const CRAWL_DELAY = 10;
 
     public function robots(): Response
     {
         $c = config('pegwatch.agents');
         $yes = fn (bool $v) => $v ? 'yes' : 'no';
         $signal = 'Content-Signal: search='.$yes($c['search']).', ai-input='.$yes($c['ai_input']).', ai-train='.$yes($c['ai_train']);
-        $disallow = implode("\n", array_map(fn ($p) => "Disallow: $p", self::PRIVATE_PATHS));
+        $lines = fn (array $paths) => implode("\n", array_map(fn ($p) => "Disallow: $p", $paths));
         $group = fn (array $agents, string $rules) => implode("\n", array_map(fn ($a) => "User-agent: $a", $agents))."\n".$rules;
-        $answers = $c['ai_input'] ? "$signal\nAllow: /\n$disallow" : "$signal\nDisallow: /";
-        $training = $c['ai_train'] ? "$signal\nAllow: /\n$disallow" : "$signal\nDisallow: /";
+
+        $everything = "$signal\nAllow: /\n".$lines(self::PRIVATE_PATHS);
+        $mainPages = "$signal\nAllow: /\n".$lines([...self::PRIVATE_PATHS, ...self::LONG_TAIL_PATHS]);
+        $nothing = "$signal\nDisallow: /";
+        // Search engines skip the share images and Markdown copies either way.
+        $search = config('pegwatch.crawl.search_engines_long_tail')
+            ? "$signal\nAllow: /\n".$lines([...self::PRIVATE_PATHS, '/og/', '/*.md$'])
+            : $mainPages;
 
         $body = implode("\n\n", [
             '# '.PageMeta::SITE_NAME.': Western Australia\'s mining tenement register, checked nightly.'
-                ."\n# Agents: read ".url('/llms.txt').' or use the MCP server at '.url('/mcp').'.'
+                ."\n# Agents: read ".url('/llms.txt').' or use the MCP server at '.url('/mcp').' rather than crawling tenement pages.'
                 ."\n# Content Signals (https://contentsignals.org): search = search indexes, ai-input = use in AI answers, ai-train = model training.",
-            $group(['*'], "$signal\nAllow: /\n$disallow"),
-            $group(self::AI_ANSWER_BOTS, $answers),
-            $group(self::AI_TRAINING_BOTS, $training),
+            $group(['*'], "$mainPages\nCrawl-delay: ".self::CRAWL_DELAY),
+            $group(self::SEARCH_ENGINES, $search),
+            $group(self::PREVIEW_BOTS, $everything),
+            $group(self::SEO_BOTS, $nothing),
+            $group(self::AI_SEARCH_BOTS, $c['ai_input'] ? "$mainPages\nCrawl-delay: ".self::CRAWL_DELAY : $nothing),
+            $group(self::AI_USER_BOTS, $c['ai_input'] ? $everything : $nothing),
+            $group(self::AI_TRAINING_BOTS, $c['ai_train'] ? $mainPages : $nothing),
             'Sitemap: '.route('sitemap')."\nAgentmap: ".route('wellknown.ai-catalog'),
         ])."\n";
 
