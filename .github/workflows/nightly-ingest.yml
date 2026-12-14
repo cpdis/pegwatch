@@ -68,7 +68,13 @@ jobs:
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-17
+          # Only refresh the PGDG list. The runner image ships other third-party
+          # repos (packages.microsoft.com answered 403 on 14 Dec 2026), and a
+          # full apt-get update fails the job when any one of them is down.
+          sudo apt-get update -q \
+            -o Dir::Etc::sourcelist=sources.list.d/pgdg.list \
+            -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+          sudo apt-get install -y -q --no-install-recommends postgresql-client-17
 
       - name: Restore previous state
         if: ${{ env.USE_ARTIFACT == 'true' && !inputs.fresh }}
