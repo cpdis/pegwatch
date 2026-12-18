@@ -36,16 +36,6 @@ jobs:
   ingest:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    services:
-      postgres:
-        image: postgis/postgis:17-3.5
-        env:
-          POSTGRES_USER: pegwatch
-          POSTGRES_PASSWORD: pegwatch
-          POSTGRES_DB: pegwatch
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U pegwatch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: ${{ secrets.PEGWATCH_DATABASE_URL || 'postgresql://pegwatch:pegwatch@localhost:5432/pegwatch' }}
       USE_ARTIFACT: ${{ secrets.PEGWATCH_DATABASE_URL == '' }}
@@ -54,6 +44,31 @@ jobs:
       HOOK_URL: ${{ secrets.PEGWATCH_HOOK_URL }}
       HOOK_TOKEN: ${{ secrets.PEGWATCH_INGEST_TOKEN }}
     steps:
+      # The local PostGIS is only for the artifact mode; with PEGWATCH_DATABASE_URL
+      # set the ingest writes straight to Laravel Cloud. It used to be a job service
+      # container, which GitHub pulls before any step runs: on 17 Dec 2026 Docker
+      # Hub refused the runner's pull ("incorrect username or password", then
+      # "too many failed login attempts") and the whole job failed in 21s without
+      # needing that database at all. Starting it here keeps a Docker Hub outage
+      # from touching the Cloud run, and retries the pull when it is needed.
+      - name: Start local PostGIS
+        if: ${{ env.USE_ARTIFACT == 'true' }}
+        run: |
+          image=postgis/postgis:17-3.5
+          for i in 1 2 3 4 5; do
+            docker pull -q "$image" && break
+            if [ "$i" = 5 ]; then exit 1; fi
+            sleep $((i * 20))
+          done
+          docker run -d --name pegwatch-pg -p 5432:5432 \
+            -e POSTGRES_USER=pegwatch -e POSTGRES_PASSWORD=pegwatch -e POSTGRES_DB=pegwatch "$image"
+          # Over TCP: during the image's init scripts Postgres listens on the socket only.
+          for i in $(seq 1 60); do
+            docker exec pegwatch-pg pg_isready -h 127.0.0.1 -U pegwatch && exit 0
+            sleep 2
+          done
+          docker logs pegwatch-pg; exit 1
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
